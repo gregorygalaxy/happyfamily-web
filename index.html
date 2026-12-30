@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<!-- Nothing from anywhere else: this page only talks to the family server. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src https://rfuzkmfxoxuutdsadlrn.supabase.co; img-src data:; base-uri 'none'; form-action 'none'">
+<title>happyFamily</title>
+<style>
+  * { box-sizing: border-box; margin: 0 }
+  body { font: 17px/1.45 system-ui, sans-serif; color: #2b1f2e; background: #fff; min-height: 100vh; padding: 28px 24px 40px; max-width: 520px; margin: auto }
+  .name { color: #5b2a5e; font-weight: 700; margin-bottom: 36px }
+  h1 { font-size: 29px; line-height: 1.15; letter-spacing: -.5px; margin: 6px 0 14px; overflow-wrap: anywhere }
+  p { color: #6b5f6e } #who { color: #2b1f2e }
+  #what { margin-bottom: 32px }
+  button { display: block; width: 100%; min-height: 54px; margin-top: 12px; border: 0; border-radius: 27px; font: 700 17px system-ui, sans-serif; background: #f5eef5; color: #5b2a5e; cursor: pointer }
+  button.main { background: #5b2a5e; color: #fff }
+  button[aria-pressed=true] { outline: 3px solid #ff8a66; outline-offset: 2px }
+  button:focus-visible { outline: 3px solid #2b1f2e; outline-offset: 2px }
+  button:disabled { opacity: .5 }
+  #said { margin-top: 24px; color: #2b1f2e; font-weight: 600 }
+  small { display: block; margin-top: 40px; color: #6b5f6e; font-size: 14px }
+  [hidden] { display: none }
+</style>
+</head>
+<body>
+<main>
+  <div class="name">happyFamily</div>
+  <p id="who"></p>
+  <h1 id="title"></h1>
+  <p id="what"></p>
+  <div id="answers" hidden>
+    <button class="main" data-a="yes"></button>
+    <button data-a="done"></button>
+    <button data-a="no"></button>
+  </div>
+  <p id="said" role="status"></p>
+  <small id="note" hidden></small>
+</main>
+<noscript>JavaScript est nécessaire pour lire ce message. JavaScript is needed to read this message.</noscript>
+<script>
+const URL_ = 'https://rfuzkmfxoxuutdsadlrn.supabase.co', KEY = 'sb_publishable_hCXC6fJHh5S5AZeuvT8XUA_5gPRMjNR';
+const words = {
+  fr: { ask: f => f + ' te confie :', yes: 'Je m’en occupe', done: 'C’est fait', no: 'Je ne peux pas', about: 'Pour ',
+    said: { yes: f => 'C’est noté : tu t’en occupes. Reviens ici quand c’est fait.', done: f => 'Merci ! C’est coché chez ' + f + '.', no: f => 'C’est noté : la tâche revient à ' + f + '.' },
+    gone: 'Ce lien n’est plus valable', goneWhy: 'La tâche est déjà faite, ou le lien a plus de 60 jours.', off: 'Pas de connexion. Réessaie dans un instant.', again: 'Réessayer',
+    note: 'Ce message est chiffré : seules les personnes qui ont ce lien peuvent le lire. Ni compte, ni publicité, ni cookie.' },
+  en: { ask: f => f + ' is handing you this:', yes: 'I’ll take care of it', done: 'It’s done', no: 'I can’t', about: 'About ',
+    said: { yes: f => 'Noted: it’s yours. Come back here once it’s done.', done: f => 'Thank you! It is ticked for ' + f + '.', no: f => 'Noted: it goes back to ' + f + '.' },
+    gone: 'This link no longer works', goneWhy: 'The task is already done, or the link is more than 60 days old.', off: 'No connection. Try again in a moment.', again: 'Try again',
+    note: 'This message is encrypted: only people with this link can read it. No account, no ads, no cookies.' },
+};
+const $ = id => document.getElementById(id), utf = new TextEncoder();
+let t = words[navigator.language.startsWith('fr') ? 'fr' : 'en'], from = '', ticket = '';
+
+async function derive(key, use) {
+  const k = await crypto.subtle.importKey('raw', utf.encode(key), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  return crypto.subtle.sign('HMAC', k, utf.encode('happyFamily ask ' + use));
+}
+const bytes = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+async function rpc(name, args) {
+  const r = await fetch(URL_ + '/rest/v1/rpc/' + name, { method: 'POST', headers: { apikey: KEY, 'Content-Type': 'application/json' }, body: JSON.stringify(args) });
+  const text = await r.text(), body = text ? JSON.parse(text) : null;
+  if (!r.ok) throw new Error(body && body.code === 'P0001' ? body.message : 'off');
+  return body;
+}
+function failed(e) {
+  if (e.message === 'off' || e instanceof TypeError) {
+    $('said').textContent = t.off;
+    return false;
+  }
+  $('who').textContent = ''; $('title').textContent = t.gone; $('what').textContent = t.goneWhy;
+  $('answers').hidden = $('note').hidden = true; $('said').textContent = '';
+  return true;
+}
+function show(answer) {
+  for (const b of document.querySelectorAll('button[data-a]')) {
+    b.setAttribute('aria-pressed', b.dataset.a === answer);
+    b.disabled = answer === 'done';
+  }
+  $('said').textContent = answer ? t.said[answer](from) : '';
+}
+async function open_() {
+  const key = location.hash.slice(1);
+  $('said').textContent = '';
+  try {
+    if (!/^[A-Za-z0-9_-]{32}$/.test(key)) throw new Error('gone');
+    ticket = btoa(String.fromCharCode(...new Uint8Array(await derive(key, 'ticket')))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=/g, '');
+    const r = await rpc('read_ask', { p_ticket: ticket }), box = bytes(r.c);
+    const k = await crypto.subtle.importKey('raw', await derive(key, 'data'), 'AES-GCM', false, ['decrypt']);
+    const x = JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: box.slice(0, 12) }, k, box.slice(12))));
+    t = words[x.lang] || t; from = x.from;
+    document.documentElement.lang = x.lang;
+    // As text only: what a family writes is never read as a page.
+    $('who').textContent = t.ask(from); $('title').textContent = x.title;
+    $('what').textContent = [x.when, x.about && t.about + x.about].filter(Boolean).join(' · ');
+    for (const b of document.querySelectorAll('button[data-a]')) b.textContent = t[b.dataset.a];
+    $('note').textContent = t.note;
+    $('answers').hidden = $('note').hidden = false;
+    show(r.answer);
+  } catch (e) {
+    if (failed(e)) return;
+    const b = document.createElement('button');
+    b.textContent = t.again;
+    b.onclick = () => { b.remove(); open_(); };
+    $('said').after(b);
+  }
+}
+for (const b of document.querySelectorAll('button[data-a]')) b.onclick = async () => {
+  const all = [...document.querySelectorAll('button[data-a]')];
+  all.forEach(x => x.disabled = true);
+  try {
+    await rpc('answer_ask', { p_ticket: ticket, p_answer: b.dataset.a });
+    show(b.dataset.a);
+  } catch (e) {
+    all.forEach(x => x.disabled = false);
+    failed(e);
+  }
+};
+addEventListener('hashchange', open_);
+open_();
+</script>
+</body>
+</html>
